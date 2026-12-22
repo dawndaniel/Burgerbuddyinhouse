@@ -119,7 +119,7 @@ $('#month').onchange=list;
 const show=()=>{const h=location.hash.slice(1);tab=TABS[h]?h:'summary';edit=null;render()};
 addEventListener('hashchange',show);show();
 // Paste your Google Apps Script web app URL between the quotes
-const API='PASTE_WEB_APP_URL_HERE';
+const API='https://script.google.com/macros/s/AKfycbym7fXZl9yoOJTsP4v3FLBUUxv8szI7F4L0i1M6HGge-f-cqTTc2TzmYKsO7kO2TYeT/exec';
 let token='';
 try{token=sessionStorage.getItem('kb')||''}catch(e){}
 async function api(body){
