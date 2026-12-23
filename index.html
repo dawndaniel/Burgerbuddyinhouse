@@ -111,25 +111,25 @@ button:disabled{opacity:.5;cursor:default}
 const $=s=>document.querySelector(s);
 const TABS={pos:'POS',summary:'Summary',sale:'Sales',expense:'Expenses',purchase:'Purchases',stock:'Inventory'};
 const ITEMS=['Boneless Junior','Boneless Large','Tender Strips','Nuggets','9Pcs Chicken Marinated','Fries Packets','1000 Island Sauce','Slice Cheese','7up (345ml)','Pepsi (345ml)','Burger Buns','Lettuce','Tomato Ketchup Sachet','Chilli Garlic Ketchup Sachet','Food Bag Medium','Food Bag Small','Burger Wrap Paper','Fries Pouch'];
-const UNITS=['KG','Packet','Dozen','ML','Pcs'];
+const UNITS=['Pouch','KG','Packet','Dozen','ML','Pcs'];
 // item: [purchase unit, quantity, pieces in that quantity]
-const CONV={'Boneless Junior':['KG',2,24],'Boneless Large':['KG',2.6,19],'Tender Strips':['Packet',1,20],'Nuggets':['Packet',1,48],'9Pcs Chicken Marinated':['KG',2.5,18],'Fries Packets':['KG',0.115,1],'1000 Island Sauce':['ML'],'Slice Cheese':['KG',1,50],'7up (345ml)':['Dozen',1,12],'Pepsi (345ml)':['Dozen',1,12],'Burger Buns':['Packet',1,4],'Lettuce':['KG'],'Tomato Ketchup Sachet':['Packet',1,100],'Chilli Garlic Ketchup Sachet':['Packet',1,100]};
+const CONV={'Boneless Junior':['KG',2,24],'Boneless Large':['KG',2.6,19],'Tender Strips':['Packet',1,20],'Nuggets':['Packet',1,48],'9Pcs Chicken Marinated':['KG',2.5,18],'Fries Packets':['KG',0.115,1],'1000 Island Sauce':['Pouch',1,4000,'ML'],'Slice Cheese':['KG',1,50],'7up (345ml)':['Dozen',1,12],'Pepsi (345ml)':['Dozen',1,12],'Burger Buns':['Packet',1,4],'Lettuce':['KG'],'Tomato Ketchup Sachet':['Packet',1,100],'Chilli Garlic Ketchup Sachet':['Packet',1,100]};
 function base(e){
  const c=CONV[e.item],q=+e.qty||0;
- return c&&c[2]&&e.unit===c[0]?[+(q*c[2]/c[1]).toFixed(2),'Pcs']:[q,e.unit];
+ return c&&c[2]&&e.unit===c[0]?[+(q*c[2]/c[1]).toFixed(2),c[3]||'Pcs']:[q,e.unit];
 }
 function fixUnits(){
  const f=$('#form');if(!f||!f.elements.unit)return;
  const c=CONV[f.elements.namedItem('item').value],u=f.elements.unit,was=u.value;
- const ok=!c?['Pcs']:c[2]?[c[0],'Pcs']:[c[0]];
+ const ok=!c?['Pcs']:c[2]?[c[0],c[3]||'Pcs']:[c[0]];
  u.innerHTML=ok.map(o=>'<option>'+o+'</option>').join('');
  if(ok.includes(was)&&(edit||f.elements.namedItem('item').dataset.last===f.elements.namedItem('item').value))u.value=was;
- else if(tab==='stock'&&ok.includes('Pcs'))u.value='Pcs';
+ else if(tab==='stock'&&ok[1])u.value=ok[1];
  f.elements.namedItem('item').dataset.last=f.elements.namedItem('item').value;
  let h=f.querySelector('#hint');
  if(!h){h=document.createElement('p');h.id='hint';h.className='mute';f.append(h)}
  const q=+f.elements.qty.value,b=base({item:f.elements.namedItem('item').value,qty:q,unit:u.value});
- h.textContent=q&&b[1]==='Pcs'&&u.value!=='Pcs'?'= '+b[0]+' pcs':'';
+ h.textContent=q&&b[1]!==u.value?'= '+b[0]+' '+b[1]:'';
 }
 document.addEventListener('input',fixUnits);
 const F={
@@ -179,7 +179,7 @@ function used(){
  if(cart.length)put('Food Bag Small',1);
  return u;
 }
-const stockUnit=k=>CONV[k]&&!CONV[k][2]?CONV[k][0]:'Pcs';
+const stockUnit=k=>{const c=CONV[k];return !c?'Pcs':c[3]||(c[2]?'Pcs':c[0])};
 const CATS=['All','Burgers','Chicken','Sides','Drinks','Add-ons','Deals'];
 const INFO={'Regular Zinger':['Burgers','🍔'],'Mega Zinger':['Burgers','🍔'],'Fried Chicken 3Pcs':['Chicken','🍗'],'Boneless Strips 3Pcs':['Chicken','🍗'],'Nuggets 6Pcs':['Chicken','🍗'],'Fries':['Sides','🍟'],'7up (345ml)':['Drinks','🥤'],'Pepsi (345ml)':['Drinks','🥤'],'Cheese Slice':['Add-ons','🧀']};
 let cat='All',query='',discount=0;
@@ -248,7 +248,7 @@ function levels(){
   const r=m[k]||(m[k]={item:e.item,unit:u,in:0,out:0});
   if(e.type==='purchase'||e.cat==='Opening stock')r.in+=n;else r.out+=n;
  }
- for(const i of ITEMS)if(!Object.values(m).some(r=>r.item===i))m[i]={item:i,unit:CONV[i]&&!CONV[i][2]?CONV[i][0]:'Pcs',in:0,out:0};
+ for(const i of ITEMS)if(!Object.values(m).some(r=>r.item===i))m[i]={item:i,unit:stockUnit(i),in:0,out:0};
  return m;
 }
 function stock(){
@@ -262,7 +262,7 @@ function list(){
   return;
  }
  const f=F[tab],rows=inMonth(tab);
- $('#list').innerHTML=(tab==='stock'?'<h2>Stock on hand</h2>'+stock()+'<h2>Usage this month</h2>':tab==='stock'?'':`<p><b>Month total: ${rs(sum(rows))}</b></p>`)+table(['Date',...f.map(c=>c[1]),...(tab==='purchase'?['In pcs']:[]),''],rows.map(e=>`<tr><td>${esc(e.date)}</td>${f.map(c=>`<td>${esc(e[c[0]])}</td>`).join('')}${tab==='purchase'?`<td>${base(e)[1]==='Pcs'?base(e)[0]:'-'}</td>`:''}<td>${e.use?'':`<button data-edit="${esc(e.id)}">Edit</button> `}<button data-del="${esc(e.id)}">${armed===e.id?'Tap again to delete':'Delete'}</button></td></tr>`));
+ $('#list').innerHTML=(tab==='stock'?'<h2>Stock on hand</h2>'+stock()+'<h2>Usage this month</h2>':tab==='stock'?'':`<p><b>Month total: ${rs(sum(rows))}</b></p>`)+table(['Date',...f.map(c=>c[1]),...(tab==='purchase'?['Converted']:[]),''],rows.map(e=>`<tr><td>${esc(e.date)}</td>${f.map(c=>`<td>${esc(e[c[0]])}</td>`).join('')}${tab==='purchase'?`<td>${base(e).join(' ')}</td>`:''}<td>${e.use?'':`<button data-edit="${esc(e.id)}">Edit</button> `}<button data-del="${esc(e.id)}">${armed===e.id?'Tap again to delete':'Delete'}</button></td></tr>`));
  if(tab==='purchase')$('#list').innerHTML+='<h2>Stock on hand</h2>'+stock();
 }
 function render(){
