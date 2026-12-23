@@ -29,6 +29,7 @@ td button{padding:4px 8px;font-size:.85rem}
 .low{color:var(--bad);font-weight:600}
 [hidden]{display:none!important}
 #login{max-width:320px;margin:12vh auto;grid-template-columns:1fr}
+.menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 </style></head><body><main>
 <form id="login"><h1>Kitchen Book</h1><label>User name<input id="user" autocomplete="username" required></label><label>Password<input id="pass" type="password" autocomplete="current-password" required></label><button class="primary">Log in</button><p id="msg" role="status"></p></form>
 <div id="app" hidden>
@@ -41,7 +42,7 @@ td button{padding:4px 8px;font-size:.85rem}
 </div></main>
 <script>
 const $=s=>document.querySelector(s);
-const TABS={summary:'Summary',sale:'Sales',expense:'Expenses',purchase:'Purchases',stock:'Inventory'};
+const TABS={pos:'POS',summary:'Summary',sale:'Sales',expense:'Expenses',purchase:'Purchases',stock:'Inventory'};
 const ITEMS=['Boneless Junior','Boneless Large','Tender Strips','Nuggets','9Pcs Chicken Marinated','Fries Packets','1000 Island Sauce','Slice Cheese','7up (345ml)','Pepsi (345ml)','Burger Buns','Lettuce','Tomato Ketchup Sachet','Chilli Garlic Ketchup Sachet','Food Bag Medium','Food Bag Small','Burger Wrap Paper','Fries Pouch'];
 const UNITS=['KG','Packet','Dozen','ML','Pcs'];
 // item: [purchase unit, quantity, pieces in that quantity]
@@ -70,15 +71,72 @@ const F={
  purchase:[['item','Material',ITEMS],['qty','Quantity','number'],['unit','Unit',UNITS],['amount','Total cost (Rs)','number'],['cat','Supplier']],
  stock:[['item','Material',ITEMS],['cat','Type',['Used','Wasted','Opening stock']],['qty','Quantity','number'],['unit','Unit',UNITS]]};
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
-let all=[],tab='summary',edit=null,armed=null;
+let all=[],tab='pos',edit=null,armed=null;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
 const inMonth=t=>all.filter(e=>e.type===t&&String(e.date).startsWith($('#month').value)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 const sum=a=>a.reduce((s,e)=>s+(+e.amount||0),0);
 const table=(heads,rows)=>rows.length?'<div class="wrap"><table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.join('')+'</table></div>':'<p class="mute">Nothing recorded yet.</p>';
+// Menu: [name, price, ingredients per sale in pieces, number of drinks]
+const ZINGER={'Boneless Large':1,'Burger Buns':1,'Burger Wrap Paper':1},FRIES={'Fries Packets':1,'Fries Pouch':1};
+const DEAL_ZINGER={'Boneless Junior':1,'Burger Buns':1,'Burger Wrap Paper':1};
+const mix=(...p)=>p.reduce((o,[r,n])=>{for(const k in r)o[k]=(o[k]||0)+r[k]*n;return o},{});
+const MENU=[
+ ['Regular Zinger',350,ZINGER],['Fried Chicken 3Pcs',550,{'9Pcs Chicken Marinated':3}],['Boneless Strips 3Pcs',350,{'Tender Strips':3}],['Nuggets 6Pcs',300,{'Nuggets':6}],['Fries',100,FRIES],['7up (345ml)',100,{'7up (345ml)':1}],['Pepsi (345ml)',100,{'Pepsi (345ml)':1}],['Cheese Slice',50,{'Slice Cheese':1}],
+ ['Buddy Solo',499,mix([DEAL_ZINGER,1],[FRIES,1]),1],['Buddy Duo',999,mix([DEAL_ZINGER,2],[FRIES,2]),2],
+ ['Chicken Duo',1150,mix([{'9Pcs Chicken Marinated':3,'Tender Strips':3},1],[FRIES,2]),2],
+ ['Zinger Strips',1100,mix([DEAL_ZINGER,2],[{'Tender Strips':4},1]),2],
+ ['Buddy Family',2100,mix([DEAL_ZINGER,4],[{'Tender Strips':8},1]),0]];
+let cart=[],channel='Phone',drink='Pepsi',orderId=null,sending=false;
+const total=()=>cart.reduce((s,l)=>s+MENU[l.i][1]*l.n,0);
+function add(i){
+ const d=MENU[i][3],name=MENU[i][0]+(d?' ('+drink+')':''),l=cart.find(c=>c.name===name);
+ if(l){l.n++;return}
+ cart.push({i,name,drink:d?drink:'',n:1});
+}
+function used(){
+ const u={},put=(k,n)=>u[k]=(u[k]||0)+n;
+ for(const l of cart){
+  const [,,r,d]=MENU[l.i];
+  for(const k in r)put(k,r[k]*l.n);
+  for(let x=0;x<(d||0)*l.n;x++)put(l.drink==='Mixed'?(x%2?'7up (345ml)':'Pepsi (345ml)'):l.drink+' (345ml)',1);
+ }
+ return u;
+}
+function pos(){
+ const have=levels(),short=Object.entries(used()).filter(([k,n])=>{const r=have[k.toLowerCase()+'|Pcs'];return !r||r.in-r.out<n}).map(x=>x[0]);
+ const sel=(id,opts,v)=>`<label>${id==='channel'?'Order from':'Drink in deals'}<select id="${id}">${opts.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select></label>`;
+ const btns=deal=>'<div class="menu">'+MENU.map((m,i)=>(m[3]!==undefined)===deal?`<button data-add="${i}"><b>${m[0]}</b><br>${rs(m[1])}</button>`:'').join('')+'</div>';
+ const today_=all.filter(e=>e.use&&e.date===today()).reverse();
+ $('#list').innerHTML='<div class="menu">'+sel('channel',['Phone','WhatsApp','Foodpanda','Website','Other'],channel)+sel('drink',['Pepsi','7up','Mixed'],drink)+'</div><h2>Menu</h2>'+btns(false)+'<h2>Deals</h2>'+btns(true)+
+ '<h2>Current order</h2>'+table(['Item','Qty','Amount'],cart.map((l,x)=>`<tr><td>${l.name}</td><td><button data-minus="${x}">−</button> ${l.n} <button data-plus="${x}">+</button></td><td>${rs(MENU[l.i][1]*l.n)}</td></tr>`))+
+ (short.length?`<p class="low">Low stock for: ${short.join(', ')}</p>`:'')+
+ `<p><b>Total: ${rs(total())}</b></p><button class="primary" id="place" ${cart.length&&!sending?'':'disabled'}>Place order</button><h2>Today’s orders</h2>`+
+ table(['Order','Total',''],today_.map(e=>`<tr><td style="white-space:normal">${esc(e.item)}</td><td>${rs(e.amount)}</td><td><button data-del="${esc(e.id)}">${armed===e.id?'Tap again to cancel':'Cancel'}</button></td></tr>`));
+}
+document.addEventListener('change',e=>{if(e.target.id==='channel')channel=e.target.value;if(e.target.id==='drink')drink=e.target.value});
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const d=b.dataset;
+ if(d.add!==undefined){add(+d.add);orderId=null;pos()}
+ if(d.plus!==undefined){cart[d.plus].n++;orderId=null;pos()}
+ if(d.minus!==undefined){if(!--cart[d.minus].n)cart.splice(d.minus,1);orderId=null;pos()}
+ if(b.id==='place'&&cart.length&&!sending){
+  sending=true;pos();
+  orderId=orderId||Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  const data={type:'sale',date:today(),item:cart.map(l=>l.n+' x '+l.name).join(', '),cat:channel,qty:cart.reduce((s,l)=>s+l.n,0),amount:total(),use:used()};
+  try{await api({action:'save',id:orderId,data});cart=[];orderId=null;$('#status').textContent='Order placed: '+rs(data.amount)}
+  catch(err){$('#status').textContent='Order not saved. '+err.message}
+  sending=false;if(tab==='pos')pos();
+ }
+});
 function levels(){
  const m={};
  for(const e of all){
+  for(const k in e.use||{}){
+   const id=k.toLowerCase()+'|Pcs';
+   (m[id]||(m[id]={item:k,unit:'Pcs',in:0,out:0})).out+=e.use[k];
+  }
   if(e.type!=='purchase'&&e.type!=='stock')continue;
   const [n,u]=base(e),k=String(e.item).trim().toLowerCase()+'|'+u;
   const r=m[k]||(m[k]={item:e.item,unit:u,in:0,out:0});
@@ -91,19 +149,20 @@ function stock(){
  return table(['Material','Received','Used or wasted','On hand'],Object.values(levels()).map(r=>{const left=+(r.in-r.out).toFixed(3);return `<tr><td>${esc(r.item)}</td><td>${+r.in.toFixed(3)} ${esc(r.unit)}</td><td>${+r.out.toFixed(3)} ${esc(r.unit)}</td><td class="${left<=0?'low':''}">${left} ${esc(r.unit)}</td></tr>`}));
 }
 function list(){
+ if(tab==='pos'){pos();return}
  if(tab==='summary'){
   const s=sum(inMonth('sale')),x=sum(inMonth('expense')),p=sum(inMonth('purchase')),n=s-x-p;
   $('#list').innerHTML=`<div class="mute">Sales minus expenses and purchases this month</div><div id="profit" class="${n<0?'neg':''}">${rs(n)}</div>`+table(['','Amount'],[['Sales',s],['Food material purchases',p],['Other expenses',x]].map(r=>`<tr><td>${r[0]}</td><td>${rs(r[1])}</td></tr>`))+'<h2>Stock on hand</h2>'+stock();
   return;
  }
  const f=F[tab],rows=inMonth(tab);
- $('#list').innerHTML=(tab==='stock'?'<h2>Stock on hand</h2>'+stock()+'<h2>Usage this month</h2>':tab==='stock'?'':`<p><b>Month total: ${rs(sum(rows))}</b></p>`)+table(['Date',...f.map(c=>c[1]),...(tab==='purchase'?['In pcs']:[]),''],rows.map(e=>`<tr><td>${esc(e.date)}</td>${f.map(c=>`<td>${esc(e[c[0]])}</td>`).join('')}${tab==='purchase'?`<td>${base(e)[1]==='Pcs'?base(e)[0]:'-'}</td>`:''}<td><button data-edit="${esc(e.id)}">Edit</button> <button data-del="${esc(e.id)}">${armed===e.id?'Tap again to delete':'Delete'}</button></td></tr>`));
+ $('#list').innerHTML=(tab==='stock'?'<h2>Stock on hand</h2>'+stock()+'<h2>Usage this month</h2>':tab==='stock'?'':`<p><b>Month total: ${rs(sum(rows))}</b></p>`)+table(['Date',...f.map(c=>c[1]),...(tab==='purchase'?['In pcs']:[]),''],rows.map(e=>`<tr><td>${esc(e.date)}</td>${f.map(c=>`<td>${esc(e[c[0]])}</td>`).join('')}${tab==='purchase'?`<td>${base(e)[1]==='Pcs'?base(e)[0]:'-'}</td>`:''}<td>${e.use?'':`<button data-edit="${esc(e.id)}">Edit</button> `}<button data-del="${esc(e.id)}">${armed===e.id?'Tap again to delete':'Delete'}</button></td></tr>`));
  if(tab==='purchase')$('#list').innerHTML+='<h2>Stock on hand</h2>'+stock();
 }
 function render(){
  $('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" aria-selected="${k===tab}">${v}</button>`).join('');
  let h='';
- if(tab!=='summary'){
+ if(tab!=='summary'&&tab!=='pos'){
   const v=all.find(e=>e.id===edit)||{};
   const names=[...new Set(all.filter(e=>e.type==='purchase'||e.type==='stock').map(e=>e.item))];
   h=`<form id="form"><label>Date<input name="date" type="date" required value="${esc(v.date||today())}"></label>`+F[tab].map(([k,l,t])=>`<label>${l}`+(Array.isArray(t)?`<select name="${k}">${(v[k]&&!t.includes(v[k])?[v[k],...t]:t).map(o=>`<option ${v[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`:`<input name="${k}" value="${esc(v[k])}" ${t==='number'?'type="number" min="0" step="any" required':k==='item'?'required':''} ${k==='item'&&(tab==='purchase'||tab==='stock')?'list="names"':''}>`)+'</label>').join('')+`<button class="primary" >${edit?'Save changes':'Add record'}</button>${edit?'<button type="button" id="cancel">Cancel</button>':''}</form><datalist id="names">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`;
@@ -139,7 +198,7 @@ document.addEventListener('submit',async ev=>{
 });
 $('#month').value=today().slice(0,7);
 $('#month').onchange=list;
-const show=()=>{const h=location.hash.slice(1);tab=TABS[h]?h:'summary';edit=null;render()};
+const show=()=>{const h=location.hash.slice(1);tab=TABS[h]?h:'pos';edit=null;render()};
 addEventListener('hashchange',show);show();
 // Paste your Google Apps Script web app URL between the quotes
 const API='https://script.google.com/macros/s/AKfycbym7fXZl9yoOJTsP4v3FLBUUxv8szI7F4L0i1M6HGge-f-cqTTc2TzmYKsO7kO2TYeT/exec';
