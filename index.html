@@ -53,15 +53,15 @@ function base(e){
 }
 function fixUnits(){
  const f=$('#form');if(!f||!f.elements.unit)return;
- const c=CONV[f.elements.item.value],u=f.elements.unit,was=u.value;
+ const c=CONV[f.elements.namedItem('item').value],u=f.elements.unit,was=u.value;
  const ok=!c?['Pcs']:c[2]?[c[0],'Pcs']:[c[0]];
  u.innerHTML=ok.map(o=>'<option>'+o+'</option>').join('');
- if(ok.includes(was)&&(edit||f.elements.item.dataset.last===f.elements.item.value))u.value=was;
+ if(ok.includes(was)&&(edit||f.elements.namedItem('item').dataset.last===f.elements.namedItem('item').value))u.value=was;
  else if(tab==='stock'&&ok.includes('Pcs'))u.value='Pcs';
- f.elements.item.dataset.last=f.elements.item.value;
+ f.elements.namedItem('item').dataset.last=f.elements.namedItem('item').value;
  let h=f.querySelector('#hint');
  if(!h){h=document.createElement('p');h.id='hint';h.className='mute';f.append(h)}
- const q=+f.elements.qty.value,b=base({item:f.elements.item.value,qty:q,unit:u.value});
+ const q=+f.elements.qty.value,b=base({item:f.elements.namedItem('item').value,qty:q,unit:u.value});
  h.textContent=q&&b[1]==='Pcs'&&u.value!=='Pcs'?'= '+b[0]+' pcs':'';
 }
 document.addEventListener('input',fixUnits);
