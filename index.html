@@ -113,7 +113,7 @@ function used(){
  // every burger: 2 fl oz sauce (59.15 ml) and 2 oz lettuce (0.0567 kg)
  const b=u['Burger Buns']||0;
  if(b){put('1000 Island Sauce',+(59.15*b).toFixed(2));put('Lettuce',+(0.0567*b).toFixed(4))}
- if(cart.length)put('Food Bag Medium',1);
+ if(cart.length)put('Food Bag Small',1);
  return u;
 }
 const stockUnit=k=>CONV[k]&&!CONV[k][2]?CONV[k][0]:'Pcs';
