@@ -1,78 +1,178 @@
-// Paste into Google Sheet > Extensions > Apps Script. Do NOT upload this file to GitHub.
-const USER = 'Burgerbuddy';
-const PASS = 'Buddy@11';
-
-function doPost(e) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    return reply(handle(JSON.parse(e.postData.contents)));
-  } catch (err) {
-    return reply({ok: false, error: String(err.message || err)});
-  } finally {
-    lock.releaseLock();
-  }
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kitchen Book</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f6f4;--card:#fff;--ink:#17261f;--mute:#5d6f66;--line:#d5dfd9;--accent:#1f6b4a;--on:#fff;--bad:#b3362b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101814;--card:#18231d;--ink:#e6efe9;--mute:#96a99f;--line:#2c3d34;--accent:#6fcf9c;--on:#0c1a13;--bad:#ff8d80;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101814;--card:#18231d;--ink:#e6efe9;--mute:#96a99f;--line:#2c3d34;--accent:#6fcf9c;--on:#0c1a13;--bad:#ff8d80;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:20px 14px}
+h1{margin:0;font-size:2rem;font-weight:800}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 11px;min-width:0}
+button{cursor:pointer}
+.primary,nav button[aria-selected=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+nav{display:flex;gap:6px;overflow-x:auto;margin:16px 0}
+#profit{font-size:2.4rem;font-weight:800;color:var(--accent)}
+#profit.neg{color:var(--bad)}
+.mute{color:var(--mute)}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;background:var(--card);padding:12px;border-radius:10px;border:1px solid var(--line);margin-bottom:14px}
+label{display:grid;gap:3px;font-size:.85rem;color:var(--mute)}
+form button{align-self:end}
+.wrap{overflow-x:auto;margin-bottom:18px}
+table{width:100%;border-collapse:collapse;background:var(--card)}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+td button{padding:4px 8px;font-size:.85rem}
+.low{color:var(--bad);font-weight:600}
+[hidden]{display:none!important}
+#login{max-width:320px;margin:12vh auto;grid-template-columns:1fr}
+</style></head><body><main>
+<form id="login"><h1>Kitchen Book</h1><label>User name<input id="user" autocomplete="username" required></label><label>Password<input id="pass" type="password" autocomplete="current-password" required></label><button class="primary">Log in</button><p id="msg" role="status"></p></form>
+<div id="app" hidden>
+<div class="row"><h1>Kitchen Book</h1>
+<div class="row"><input type="month" id="month" aria-label="Month"><button id="csv">Download CSV</button><button id="out">Log out</button></div></div>
+<p class="mute"><a id="link" style="color:var(--accent)" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1wNyULOq2tjFLMWu8DiJ3BonMft2-fDrnaE-RbUrPu-A/edit">Open Google Sheet</a> </p>
+<nav id="nav"></nav>
+<p id="status" role="status" class="mute">Loading your records…</p>
+<div id="view"></div>
+</div></main>
+<script>
+const $=s=>document.querySelector(s);
+const TABS={summary:'Summary',sale:'Sales',expense:'Expenses',purchase:'Purchases',stock:'Inventory'};
+const ITEMS=['Boneless Junior','Boneless Large','Tender Strips','Nuggets','9Pcs Chicken Marinated','Fries Packets','1000 Island Sauce','Slice Cheese','7up (345ml)','Pepsi (345ml)','Burger Buns','Lettuce','Tomato Ketchup Sachet','Chilli Garlic Ketchup Sachet','Food Bag Medium','Food Bag Small','Burger Wrap Paper','Fries Pouch'];
+const UNITS=['KG','Packet','Dozen','ML','Pcs'];
+// item: [purchase unit, quantity, pieces in that quantity]
+const CONV={'Boneless Junior':['KG',2,24],'Boneless Large':['KG',2.6,19],'Tender Strips':['Packet',1,20],'Nuggets':['Packet',1,48],'9Pcs Chicken Marinated':['KG',2.5,18],'Fries Packets':['KG',2,13],'1000 Island Sauce':['ML'],'Slice Cheese':['KG',1,50],'7up (345ml)':['Dozen',1,12],'Pepsi (345ml)':['Dozen',1,12],'Burger Buns':['Packet',1,4],'Lettuce':['KG'],'Tomato Ketchup Sachet':['Packet',1,100],'Chilli Garlic Ketchup Sachet':['Packet',1,100]};
+function base(e){
+ const c=CONV[e.item],q=+e.qty||0;
+ return c&&c[2]&&e.unit===c[0]?[+(q*c[2]/c[1]).toFixed(2),'Pcs']:[q,e.unit];
 }
-
-function reply(o) {
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+function fixUnits(){
+ const f=$('#form');if(!f||!f.elements.unit)return;
+ const c=CONV[f.elements.item.value],u=f.elements.unit,was=u.value;
+ const ok=!c?['Pcs']:c[2]?[c[0],'Pcs']:[c[0]];
+ u.innerHTML=ok.map(o=>'<option>'+o+'</option>').join('');
+ if(ok.includes(was)&&(edit||f.elements.item.dataset.last===f.elements.item.value))u.value=was;
+ else if(tab==='stock'&&ok.includes('Pcs'))u.value='Pcs';
+ f.elements.item.dataset.last=f.elements.item.value;
+ let h=f.querySelector('#hint');
+ if(!h){h=document.createElement('p');h.id='hint';h.className='mute';f.append(h)}
+ const q=+f.elements.qty.value,b=base({item:f.elements.item.value,qty:q,unit:u.value});
+ h.textContent=q&&b[1]==='Pcs'&&u.value!=='Pcs'?'= '+b[0]+' pcs':'';
 }
-
-function handle(q) {
-  const cache = CacheService.getScriptCache();
-  if (q.action === 'login') {
-    const fails = Number(cache.get('fails') || 0);
-    if (fails >= 5) return {ok: false, error: 'Too many attempts. Wait 10 minutes.'};
-    if (q.user !== USER || q.pass !== PASS) {
-      cache.put('fails', String(fails + 1), 600);
-      return {ok: false, error: 'Wrong user name or password.'};
-    }
-    cache.remove('fails');
-    const token = Utilities.getUuid();
-    cache.put('t' + token, '1', 21600); // 6 hours
-    return {ok: true, token: token};
-  }
-  if (!q.token || !cache.get('t' + q.token)) return {ok: false, error: 'login'};
-  if (q.action === 'logout') { cache.remove('t' + q.token); return {ok: true}; }
-
-  const data = tab('Data');
-  const rows = data.getLastRow() ? data.getRange(1, 1, data.getLastRow(), 2).getValues() : [];
-  const at = rows.findIndex(r => r[0] === q.id);
-  if (q.action === 'save') {
-    const line = [q.id, JSON.stringify(q.data)];
-    if (at < 0) { data.appendRow(line); rows.push(line); }
-    else { data.getRange(at + 1, 1, 1, 2).setValues([line]); rows[at] = line; }
-  }
-  if (q.action === 'delete' && at >= 0) { data.deleteRow(at + 1); rows.splice(at, 1); }
-  const entries = rows.map(r => Object.assign(JSON.parse(r[1]), {id: r[0]}));
-  if (q.action !== 'list') report(entries);
-  return {ok: true, entries: entries};
+document.addEventListener('input',fixUnits);
+const F={
+ sale:[['item','Dish or order'],['cat','Channel',['Foodpanda','WhatsApp','Phone','Website','Other']],['qty','Quantity','number'],['amount','Total amount (Rs)','number']],
+ expense:[['item','Details'],['cat','Category',['LPG','Filter Paper','Cooking Oil','Stapler Pins','Other']],['amount','Amount (Rs)','number']],
+ purchase:[['item','Material',ITEMS],['qty','Quantity','number'],['unit','Unit',UNITS],['amount','Total cost (Rs)','number'],['cat','Supplier']],
+ stock:[['item','Material',ITEMS],['cat','Type',['Used','Wasted','Opening stock']],['qty','Quantity','number'],['unit','Unit',UNITS]]};
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let all=[],tab='summary',edit=null,armed=null;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
+const inMonth=t=>all.filter(e=>e.type===t&&String(e.date).startsWith($('#month').value)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+const sum=a=>a.reduce((s,e)=>s+(+e.amount||0),0);
+const table=(heads,rows)=>rows.length?'<div class="wrap"><table><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.join('')+'</table></div>':'<p class="mute">Nothing recorded yet.</p>';
+function levels(){
+ const m={};
+ for(const e of all){
+  if(e.type!=='purchase'&&e.type!=='stock')continue;
+  const [n,u]=base(e),k=String(e.item).trim().toLowerCase()+'|'+u;
+  const r=m[k]||(m[k]={item:e.item,unit:u,in:0,out:0});
+  if(e.type==='purchase'||e.cat==='Opening stock')r.in+=n;else r.out+=n;
+ }
+ for(const i of ITEMS)if(!Object.values(m).some(r=>r.item===i))m[i]={item:i,unit:'',in:0,out:0};
+ return m;
 }
-
-function tab(name) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return ss.getSheetByName(name) || ss.insertSheet(name);
+function stock(){
+ return table(['Material','Received','Used or wasted','In stock'],Object.values(levels()).map(r=>{const left=+(r.in-r.out).toFixed(3);return `<tr><td>${esc(r.item)}</td><td>${+r.in.toFixed(3)}</td><td>${+r.out.toFixed(3)}</td><td class="${left<=0?'low':''}">${left} ${esc(r.unit)}</td></tr>`}));
 }
-
-function report(all) {
-  const safe = v => /^[=+\-@]/.test(String(v)) ? "'" + v : (v === undefined ? '' : v);
-  const write = (name, values) => {
-    const s = tab(name);
-    s.getRange('A:H').clearContent();
-    s.getRange(1, 1, values.length, values[0].length).setValues(values.map(r => r.map(safe)));
-  };
-  const log = (type, keys, heads) => [heads].concat(all.filter(e => e.type === type)
-    .sort((a, b) => a.date.localeCompare(b.date)).map(e => keys.map(k => e[k])));
-  write('Sales', log('sale', ['date','item','cat','qty','amount'], ['Date','Dish or order','Channel','Quantity','Total (Rs)']));
-  write('Expenses', log('expense', ['date','item','cat','amount'], ['Date','Details','Category','Amount (Rs)']));
-  write('Purchases', log('purchase', ['date','item','qty','unit','bq','bu','amount','cat'], ['Date','Material','Quantity','Unit','Converted qty','Converted unit','Cost (Rs)','Supplier']));
-  const m = {};
-  all.forEach(e => {
-    if (e.type !== 'purchase' && e.type !== 'stock') return;
-    const u = e.bu || e.unit, k = e.item + '|' + u;
-    const r = m[k] = m[k] || [e.item, 0, 0, 0, u];
-    r[e.type === 'purchase' || e.cat === 'Opening stock' ? 1 : 2] += Number(e.bq === undefined ? e.qty : e.bq) || 0;
-    r[3] = r[1] - r[2];
-  });
-  write('Inventory', [['Material','Received','Used or wasted','In stock','Unit']].concat(Object.values(m)));
+function list(){
+ if(tab==='summary'){
+  const s=sum(inMonth('sale')),x=sum(inMonth('expense')),p=sum(inMonth('purchase')),n=s-x-p;
+  $('#list').innerHTML=`<div class="mute">Sales minus expenses and purchases this month</div><div id="profit" class="${n<0?'neg':''}">${rs(n)}</div>`+table(['','Amount'],[['Sales',s],['Food material purchases',p],['Other expenses',x]].map(r=>`<tr><td>${r[0]}</td><td>${rs(r[1])}</td></tr>`))+'<h2>Stock on hand</h2>'+stock();
+  return;
+ }
+ const f=F[tab],rows=inMonth(tab);
+ $('#list').innerHTML=(tab==='stock'?'<h2>Stock on hand</h2>'+stock()+'<h2>Usage this month</h2>':tab==='stock'?'':`<p><b>Month total: ${rs(sum(rows))}</b></p>`)+table(['Date',...f.map(c=>c[1]),''],rows.map(e=>`<tr><td>${esc(e.date)}</td>${f.map(c=>`<td>${esc(e[c[0]])}</td>`).join('')}<td><button data-edit="${esc(e.id)}">Edit</button> <button data-del="${esc(e.id)}">${armed===e.id?'Tap again to delete':'Delete'}</button></td></tr>`));
 }
+function render(){
+ $('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" aria-selected="${k===tab}">${v}</button>`).join('');
+ let h='';
+ if(tab!=='summary'){
+  const v=all.find(e=>e.id===edit)||{};
+  const names=[...new Set(all.filter(e=>e.type==='purchase'||e.type==='stock').map(e=>e.item))];
+  h=`<form id="form"><label>Date<input name="date" type="date" required value="${esc(v.date||today())}"></label>`+F[tab].map(([k,l,t])=>`<label>${l}`+(Array.isArray(t)?`<select name="${k}">${(v[k]&&!t.includes(v[k])?[v[k],...t]:t).map(o=>`<option ${v[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`:`<input name="${k}" value="${esc(v[k])}" ${t==='number'?'type="number" min="0" step="any" required':k==='item'?'required':''} ${k==='item'&&(tab==='purchase'||tab==='stock')?'list="names"':''}>`)+'</label>').join('')+`<button class="primary" >${edit?'Save changes':'Add record'}</button>${edit?'<button type="button" id="cancel">Cancel</button>':''}</form><datalist id="names">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`;
+ }
+ $('#view').innerHTML=h+'<div id="list"></div>';
+ fixUnits();
+ list();
+}
+document.addEventListener('click',async ev=>{
+ const b=ev.target.closest('button');if(!b)return;
+ if(b.dataset.tab){tab=b.dataset.tab;edit=armed=null;history.replaceState(null,'','#'+tab);render()}
+ if(b.dataset.edit){edit=b.dataset.edit;render();scrollTo(0,0)}
+ if(b.id==='cancel'){edit=null;render()}
+ if(b.dataset.del){
+  if(armed!==b.dataset.del){armed=b.dataset.del;list();return}
+  try{await api({action:'delete',id:armed});$('#status').textContent='Record deleted.'}catch(e){$('#status').textContent='Could not delete. '+e.message}
+  armed=null;list();
+ }
+});
+document.addEventListener('submit',async ev=>{
+ ev.preventDefault();
+ if(ev.target.id!=='form')return;
+ const data={...Object.fromEntries(new FormData(ev.target)),type:tab};
+ data.item=data.item.trim();
+ const id=edit||Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+ const btn=ev.target.querySelector('.primary');btn.disabled=true;
+ try{
+  if(data.unit)[data.bq,data.bu]=base(data);
+  await api({action:'save',id,data});
+  edit=null;$('#month').value=data.date.slice(0,7);render();
+  $('#status').textContent='Saved to Google Sheet.';
+ }catch(e){btn.disabled=false;$('#status').textContent='Could not save. '+e.message}
+});
+$('#month').value=today().slice(0,7);
+$('#month').onchange=list;
+const show=()=>{const h=location.hash.slice(1);tab=TABS[h]?h:'summary';edit=null;render()};
+addEventListener('hashchange',show);show();
+// Paste your Google Apps Script web app URL between the quotes
+const API='https://script.google.com/macros/s/AKfycbym7fXZl9yoOJTsP4v3FLBUUxv8szI7F4L0i1M6HGge-f-cqTTc2TzmYKsO7kO2TYeT/exec';
+let token='';
+try{token=sessionStorage.getItem('kb')||''}catch(e){}
+async function api(body){
+ let r;
+ try{r=await (await fetch(API,{method:'POST',body:JSON.stringify({...body,token})})).json()}
+ catch(e){throw new Error('Cannot reach the server. Check your internet and the web app URL.')}
+ if(!r.ok){if(r.error==='login')logout();throw new Error(r.error==='login'?'Please log in again.':r.error)}
+ if(r.entries){all=r.entries;list()}
+ return r;
+}
+function logout(){token='';all=[];try{sessionStorage.removeItem('kb')}catch(e){}$('#app').hidden=true;$('#login').hidden=false}
+async function start(){
+ $('#login').hidden=true;$('#app').hidden=false;$('#status').textContent='Loading your records…';
+ try{await api({action:'list'});render();$('#status').textContent=''}catch(e){$('#status').textContent=e.message}
+}
+$('#login').onsubmit=async ev=>{
+ ev.preventDefault();ev.stopPropagation();
+ $('#msg').textContent='Checking…';
+ try{
+  token=(await api({action:'login',user:$('#user').value,pass:$('#pass').value})).token;
+  try{sessionStorage.setItem('kb',token)}catch(e){}
+  $('#pass').value='';$('#msg').textContent='';start();
+ }catch(e){$('#msg').textContent=e.message}
+};
+$('#out').onclick=()=>{api({action:'logout'}).catch(()=>{});logout()};
+$('#csv').onclick=()=>{
+ const k=['date','type','item','cat','qty','unit','amount'];
+ const q=v=>'"'+String(v??'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([[k.join(','),...all.map(e=>k.map(c=>q(e[c])).join(','))].join('\n')],{type:'text/csv'}));
+ a.download='kitchen-records.csv';a.click();
+};
+if(token)start();
+</script></body></html>
