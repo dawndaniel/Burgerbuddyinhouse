@@ -84,7 +84,7 @@ const TABS={pos:'POS',summary:'Summary',sale:'Sales',expense:'Expenses',purchase
 const ITEMS=['Boneless Junior','Boneless Large','Tender Strips','Nuggets','9Pcs Chicken Marinated','Fries Packets','1000 Island Sauce','Slice Cheese','7up (345ml)','Pepsi (345ml)','Burger Buns','Lettuce','Tomato Ketchup Sachet','Chilli Garlic Ketchup Sachet','Food Bag Medium','Food Bag Small','Burger Wrap Paper','Fries Pouch'];
 const UNITS=['KG','Packet','Dozen','ML','Pcs'];
 // item: [purchase unit, quantity, pieces in that quantity]
-const CONV={'Boneless Junior':['KG',2,24],'Boneless Large':['KG',2.6,19],'Tender Strips':['Packet',1,20],'Nuggets':['Packet',1,48],'9Pcs Chicken Marinated':['KG',2.5,18],'Fries Packets':['KG',2,13],'1000 Island Sauce':['ML'],'Slice Cheese':['KG',1,50],'7up (345ml)':['Dozen',1,12],'Pepsi (345ml)':['Dozen',1,12],'Burger Buns':['Packet',1,4],'Lettuce':['KG'],'Tomato Ketchup Sachet':['Packet',1,100],'Chilli Garlic Ketchup Sachet':['Packet',1,100]};
+const CONV={'Boneless Junior':['KG',2,24],'Boneless Large':['KG',2.6,19],'Tender Strips':['Packet',1,20],'Nuggets':['Packet',1,48],'9Pcs Chicken Marinated':['KG',2.5,18],'Fries Packets':['KG',0.115,1],'1000 Island Sauce':['ML'],'Slice Cheese':['KG',1,50],'7up (345ml)':['Dozen',1,12],'Pepsi (345ml)':['Dozen',1,12],'Burger Buns':['Packet',1,4],'Lettuce':['KG'],'Tomato Ketchup Sachet':['Packet',1,100],'Chilli Garlic Ketchup Sachet':['Packet',1,100]};
 function base(e){
  const c=CONV[e.item],q=+e.qty||0;
  return c&&c[2]&&e.unit===c[0]?[+(q*c[2]/c[1]).toFixed(2),'Pcs']:[q,e.unit];
