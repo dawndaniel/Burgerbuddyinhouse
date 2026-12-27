@@ -144,7 +144,7 @@ const F={
  purchase:[['item','Material',ITEMS],['qty','Quantity','number'],['unit','Unit',UNITS],['amount','Total cost (Rs)','number'],['rate','Cost per unit (Rs)','calc'],['cat','Vendor',VENDORS]],
  stock:[['item','Material',ITEMS],['cat','Type',['Used','Wasted','Opening stock']],['qty','Quantity','number'],['unit','Unit',UNITS]]};
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
-let all=[],tab='pos',edit=null,armed=null;
+let pending=null,all=[],tab='pos',edit=null,armed=null;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const rs=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
 const inMonth=t=>all.filter(e=>e.type===t&&String(e.date).startsWith($('#month').value)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
@@ -395,7 +395,7 @@ let from=today().slice(0,8)+'01',to=today(),aiText='',aiBusy=false,summary=null;
 function unitCosts(){
  const m={};
  for(const e of all){
-  if(e.type!=='purchase'||!+e.amount)continue;
+  if(e.type!=='purchase'||!+e.amount||e.date>to)continue;
   const [q,u]=e.bq!==undefined?[+e.bq,e.bu]:base(e);
   if(!q||u!==stockUnit(e.item))continue;
   const r=m[e.item]||(m[e.item]={q:0,a:0});r.q+=q;r.a+=+e.amount;
@@ -424,10 +424,12 @@ function build(){
   for(const l of lines){count+=l.qty;put(l.name,l.qty,e.lines?l.amt:gross?l.amt*e.amount/gross:0,cost(l.use),!l.use||Object.keys(l.use).some(k=>!uc[k]))}
   cogs+=cost(e.use);
  }
+ let waste=0;
+ for(const e of all)if(e.type==='stock'&&e.cat!=='Opening stock'&&within(e)){const [q,u]=e.bq!==undefined?[+e.bq,e.bu]:base(e);if(u===stockUnit(e.item))waste+=cost({[e.item]:q})}
  for(const e of all)if(e.type==='expense'&&within(e))spend[e.cat]=(spend[e.cat]||0)+(+e.amount||0);
  const total_=sum(sales),exp=Object.values(spend).reduce((a,b)=>a+b,0);
  const rows=Object.values(items).sort((a,b)=>b.sales-a.sales).map(r=>({...r,profit:r.bad&&!r.cost?null:r.sales-r.cost}));
- return {from,to,sales:total_,orders:sales.length,avg:sales.length?total_/sales.length:0,count,cogs,expenses:exp,netProfit:total_-cogs-exp,rows,daily,channels,spend,missing:[...missing]};
+ return {from,to,sales:total_,orders:sales.length,avg:sales.length?total_/sales.length:0,count,cogs,waste,expenses:exp,netProfit:total_-cogs-waste-exp,rows,daily,channels,spend,missing:[...missing]};
 }
 function reportPage(){
  $('#view').innerHTML=`<div class="row" style="justify-content:flex-start;margin-bottom:12px"><label>From<input type="date" id="from" value="${from}"></label><label>To<input type="date" id="to" value="${to}"></label></div><div id="list"></div>`;
@@ -440,7 +442,7 @@ function reportList(){
  if(sold.length){const q=[...sold].sort((a,b)=>b.qty-a.qty);tips.push('Best seller: '+q[0].name+' ('+q[0].qty+' sold)');if(q.length>1)tips.push('Slowest seller: '+q[q.length-1].name+' ('+q[q.length-1].qty+' sold)')}
  if(known.length){const m=[...known].sort((a,b)=>a.profit/a.sales-b.profit/b.sales)[0];tips.push('Lowest margin: '+m.name+' ('+Math.round(m.profit/m.sales*100)+'%)')}
  $('#list').innerHTML=`<div class="kpis">${[['Sales',rs(d.sales)],['Orders',d.orders],['Avg order value',rs(d.avg)],['Items sold',d.count]].map(k=>`<div><span>${k[0]}</span><b>${k[1]}</b></div>`).join('')}</div>
- <h2>Profit and loss</h2>`+table(['','Amount'],[['Sales',d.sales],['Cost of stock used',-d.cogs],['Expenses',-d.expenses],['<b>Estimated profit</b>',d.netProfit]].map(r=>`<tr><td>${r[0]}</td><td>${rs(r[1])}</td></tr>`))+
+ <h2>Profit and loss</h2>`+table(['','Amount'],[['Sales',d.sales],['Cost of stock sold',-d.cogs],['Used or wasted outside orders',-d.waste],['Expenses',-d.expenses],['<b>Estimated profit</b>',d.netProfit]].map(r=>`<tr><td>${r[0]}</td><td>${rs(r[1])}</td></tr>`))+
  (d.missing.length?`<p class="low">Profit is overstated: no purchase cost yet for ${esc(d.missing.join(', '))}.</p>`:'')+
  '<h2>Menu item wise</h2>'+table(['Item','Qty','Sales','Cost','Profit','Margin'],d.rows.map(r=>`<tr><td>${esc(r.name)}${r.bad?' *':''}</td><td>${r.qty}</td><td>${rs(r.sales)}</td><td>${r.profit===null?'-':rs(r.cost)}</td><td>${r.profit===null?'-':rs(r.profit)}</td><td>${r.profit===null||!r.sales?'-':Math.round(r.profit/r.sales*100)+'%'}</td></tr>`))+
  '<p class="mute">* Cost is missing or incomplete. Food bags and expenses are counted in the total, not per item.</p><h2>Daily sales</h2>'+
@@ -485,7 +487,7 @@ function list(){
  if(tab==='vendors'){vendorList();return}
  if(tab==='summary'){
   const s=sum(inMonth('sale')),x=sum(inMonth('expense')),p=sum(inMonth('purchase')),n=s-x-p;
-  $('#list').innerHTML=`<div class="mute">Sales minus expenses and purchases this month</div><div id="profit" class="${n<0?'neg':''}">${rs(n)}</div>`+table(['','Amount'],[['Sales',s],['Food material purchases',p],['Other expenses',x]].map(r=>`<tr><td>${r[0]}</td><td>${rs(r[1])}</td></tr>`))+'<h2>Stock on hand</h2>'+stock();
+  $('#list').innerHTML=`<div class="mute">Cash view: sales minus expenses and purchases this month. See Reports for profit.</div><div id="profit" class="${n<0?'neg':''}">${rs(n)}</div>`+table(['','Amount'],[['Sales',s],['Food material purchases',p],['Other expenses',x]].map(r=>`<tr><td>${r[0]}</td><td>${rs(r[1])}</td></tr>`))+'<h2>Stock on hand</h2>'+stock();
   return;
  }
  const f=F[tab],rows=inMonth(tab);
@@ -525,12 +527,19 @@ document.addEventListener('submit',async ev=>{
  if(ev.target.id!=='form')return;
  const data={...Object.fromEntries(new FormData(ev.target)),type:tab};
  data.item=data.item.trim();
- const id=edit||Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+ const key=JSON.stringify(data);
+ if(!pending||pending.key!==key)pending={key,id:Date.now().toString(36)+Math.random().toString(36).slice(2,7)};
+ const id=edit||pending.id;
+ if(data.type==='stock'&&data.cat!=='Opening stock'){
+  const [q,u]=base(data),r=levels()[data.item.toLowerCase()+'|'+u],old=all.find(e=>e.id===id);
+  const have=(r?r.in-r.out:0)+(old&&old.cat!=='Opening stock'&&old.item===data.item?+old.bq||0:0);
+  if(q>have+0.0001){$('#status').textContent='Only '+ +have.toFixed(3)+' '+u+' of '+data.item+' in stock. Record the purchase or opening stock first.';return}
+ }
  const btn=ev.target.querySelector('.primary');btn.disabled=true;
  try{
   if(data.unit)[data.bq,data.bu]=base(data);
   await api({action:'save',id,data});
-  edit=null;$('#month').value=data.date.slice(0,7);render();
+  pending=null;edit=null;$('#month').value=data.date.slice(0,7);render();
   $('#status').textContent='Saved to Google Sheet.';
  }catch(e){btn.disabled=false;$('#status').textContent='Could not save. '+e.message}
 });
