@@ -109,7 +109,7 @@ button:disabled{opacity:.5;cursor:default}
 </div></main>
 <script>
 const $=s=>document.querySelector(s);
-const TABS={pos:'POS',summary:'Summary',sale:'Sales',expense:'Expenses',purchase:'Purchases',stock:'Inventory'};
+const TABS={pos:'POS',items:'Items',summary:'Summary',sale:'Sales',expense:'Expenses',purchase:'Purchases',stock:'Inventory'};
 const ITEMS=['Boneless Junior','Boneless Large','Tender Strips','Nuggets','9Pcs Chicken Marinated','Fries Packets','1000 Island Sauce','Slice Cheese','7up (345ml)','Pepsi (345ml)','Burger Buns','Lettuce','Tomato Ketchup Sachet','Chilli Garlic Ketchup Sachet','Food Bag Medium','Food Bag Small','Burger Wrap Paper','Fries Pouch'];
 const UNITS=['Pouch','KG','Packet','Dozen','ML','Pcs'];
 // item: [purchase unit, quantity, pieces in that quantity]
@@ -121,7 +121,7 @@ function base(e){
 function fixUnits(){
  const f=$('#form');if(!f||!f.elements.unit)return;
  const c=CONV[f.elements.namedItem('item').value],u=f.elements.unit,was=u.value;
- const ok=!c?['Pcs']:c[2]?[c[0],c[3]||'Pcs']:[c[0]];
+ const ok=!c?['Pcs']:c[2]&&c[0]!=='Pcs'?[c[0],c[3]||'Pcs']:[c[0]];
  u.innerHTML=ok.map(o=>'<option>'+o+'</option>').join('');
  if(ok.includes(was)&&(edit||f.elements.namedItem('item').dataset.last===f.elements.namedItem('item').value))u.value=was;
  else if(tab==='stock'&&ok[1])u.value=ok[1];
@@ -236,6 +236,59 @@ document.addEventListener('click',async e=>{
   sending=false;if(tab==='pos')pos();
  }
 });
+// Items page: records of type 'material' add to, or override, the built-in list
+const BASE_ITEMS=[...ITEMS],BASE_CONV={...CONV};
+let itemEdit=null;
+function loadItems(){
+ ITEMS.splice(0,ITEMS.length,...BASE_ITEMS);
+ for(const k in CONV)delete CONV[k];
+ Object.assign(CONV,BASE_CONV);
+ for(const e of all){
+  if(e.type!=='material')continue;
+  if(!ITEMS.includes(e.item))ITEMS.push(e.item);
+  const target=(BASE_CONV[e.item]||[])[3];
+  CONV[e.item]=e.unit!=='Pcs'&&+e.pcs>0?[e.unit,1,+e.pcs,...(target?[target]:[])]:[e.unit];
+ }
+}
+const record=n=>all.find(e=>e.type==='material'&&e.item===n);
+function itemInfo(n){
+ const r=record(n),c=CONV[n]||['Pcs'];
+ return {item:n,unit:c[0],pcs:c[2]?+(c[2]/c[1]).toFixed(2):'',price:r?r.price:'',vendor:r?r.vendor:''};
+}
+function itemsPage(){
+ const v=itemEdit?itemInfo(itemEdit):{};
+ $('#view').innerHTML=`<form id="itemform"><label>Item name<input name="item" required value="${esc(v.item)}" ${itemEdit?'readonly':''}></label><label>Unit type<select name="unit">${UNITS.map(u=>`<option ${v.unit===u?'selected':''}>${u}</option>`).join('')}</select></label><label>No. of pcs per unit<input name="pcs" type="number" min="0" step="any" placeholder="Blank if not in pcs" value="${esc(v.pcs)}"></label><label>Cost price per unit (Rs)<input name="price" type="number" min="0" step="any" required value="${esc(v.price)}"></label><label>Vendor name<input name="vendor" value="${esc(v.vendor)}"></label><button class="primary">${itemEdit?'Save changes':'Add item'}</button>${itemEdit?'<button type="button" id="itemcancel">Cancel</button>':''}</form><div id="list"></div>`;
+ itemList();
+}
+function itemList(){
+ $('#list').innerHTML=table(['Item name','Unit type','Pcs per unit','Cost price','Vendor',''],ITEMS.map(n=>{const v=itemInfo(n),r=record(n);return `<tr><td>${esc(n)}</td><td>${esc(v.unit)}</td><td>${v.pcs||'-'}</td><td>${v.price===''?'-':rs(v.price)}</td><td>${esc(v.vendor)||'-'}</td><td><button data-item="${esc(n)}">Edit</button>${r&&!BASE_ITEMS.includes(n)?` <button data-del="${esc(r.id)}">${armed===r.id?'Tap again to delete':'Delete'}</button>`:''}</td></tr>`}));
+}
+// fill cost and supplier on a new purchase from the item's saved price
+function autofill(){
+ const f=$('#form');if(!f||tab!=='purchase'||edit)return;
+ const E=n=>f.elements.namedItem(n),r=record(E('item').value),q=+E('qty').value;
+ const set=(el,v)=>{if(!el.value||el.value===el.dataset.auto){el.value=v;el.dataset.auto=el.value}};
+ set(E('cat'),r?r.vendor:'');
+ set(E('amount'),r&&q&&E('unit').value===r.unit?+(q*r.price).toFixed(2):'');
+}
+document.addEventListener('input',e=>{if(e.target.closest&&e.target.closest('#form')&&!['amount','cat'].includes(e.target.name))autofill()});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.item!==undefined){itemEdit=b.dataset.item;itemsPage();scrollTo(0,0)}
+ if(b.id==='itemcancel'){itemEdit=null;itemsPage()}
+});
+document.addEventListener('submit',async ev=>{
+ if(ev.target.id!=='itemform')return;
+ ev.preventDefault();
+ const data={...Object.fromEntries(new FormData(ev.target)),type:'material',date:today()};
+ const name=data.item.trim(),same=ITEMS.find(n=>n.toLowerCase()===name.toLowerCase());
+ if(!itemEdit&&same){$('#status').textContent=same+' is already in the list. Tap Edit next to it.';return}
+ data.item=itemEdit||name;
+ const old=record(data.item),id=old?old.id:'item'+Date.now().toString(36);
+ const btn=ev.target.querySelector('.primary');btn.disabled=true;
+ try{await api({action:'save',id,data});itemEdit=null;itemsPage();$('#status').textContent='Item saved.'}
+ catch(e){btn.disabled=false;$('#status').textContent='Could not save. '+e.message}
+});
 function levels(){
  const m={};
  for(const e of all){
@@ -244,7 +297,7 @@ function levels(){
    (m[id]||(m[id]={item:k,unit:stockUnit(k),in:0,out:0})).out+=e.use[k];
   }
   if(e.type!=='purchase'&&e.type!=='stock')continue;
-  const [n,u]=base(e),k=String(e.item).trim().toLowerCase()+'|'+u;
+  const [n,u]=e.bq!==undefined?[+e.bq,e.bu]:base(e),k=String(e.item).trim().toLowerCase()+'|'+u;
   const r=m[k]||(m[k]={item:e.item,unit:u,in:0,out:0});
   if(e.type==='purchase'||e.cat==='Opening stock')r.in+=n;else r.out+=n;
  }
@@ -256,18 +309,20 @@ function stock(){
 }
 function list(){
  if(tab==='pos'){pos();return}
+ if(tab==='items'){itemList();return}
  if(tab==='summary'){
   const s=sum(inMonth('sale')),x=sum(inMonth('expense')),p=sum(inMonth('purchase')),n=s-x-p;
   $('#list').innerHTML=`<div class="mute">Sales minus expenses and purchases this month</div><div id="profit" class="${n<0?'neg':''}">${rs(n)}</div>`+table(['','Amount'],[['Sales',s],['Food material purchases',p],['Other expenses',x]].map(r=>`<tr><td>${r[0]}</td><td>${rs(r[1])}</td></tr>`))+'<h2>Stock on hand</h2>'+stock();
   return;
  }
  const f=F[tab],rows=inMonth(tab);
- $('#list').innerHTML=(tab==='stock'?'<h2>Stock on hand</h2>'+stock()+'<h2>Usage this month</h2>':tab==='stock'?'':`<p><b>Month total: ${rs(sum(rows))}</b></p>`)+table(['Date',...f.map(c=>c[1]),...(tab==='purchase'?['Converted']:[]),''],rows.map(e=>`<tr><td>${esc(e.date)}</td>${f.map(c=>`<td>${esc(e[c[0]])}</td>`).join('')}${tab==='purchase'?`<td>${base(e).join(' ')}</td>`:''}<td>${e.use?'':`<button data-edit="${esc(e.id)}">Edit</button> `}<button data-del="${esc(e.id)}">${armed===e.id?'Tap again to delete':'Delete'}</button></td></tr>`));
+ $('#list').innerHTML=(tab==='stock'?'<h2>Stock on hand</h2>'+stock()+'<h2>Usage this month</h2>':tab==='stock'?'':`<p><b>Month total: ${rs(sum(rows))}</b></p>`)+table(['Date',...f.map(c=>c[1]),...(tab==='purchase'?['Converted']:[]),''],rows.map(e=>`<tr><td>${esc(e.date)}</td>${f.map(c=>`<td>${esc(e[c[0]])}</td>`).join('')}${tab==='purchase'?`<td>${(e.bq!==undefined?e.bq+' '+e.bu:base(e).join(' '))}</td>`:''}<td>${e.use?'':`<button data-edit="${esc(e.id)}">Edit</button> `}<button data-del="${esc(e.id)}">${armed===e.id?'Tap again to delete':'Delete'}</button></td></tr>`));
  if(tab==='purchase')$('#list').innerHTML+='<h2>Stock on hand</h2>'+stock();
 }
 function render(){
  $('#nav').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-tab="${k}" aria-selected="${k===tab}">${v}</button>`).join('');
  let h='';
+ if(tab==='items'){itemsPage();return}
  if(tab!=='summary'&&tab!=='pos'){
   const v=all.find(e=>e.id===edit)||{};
   const names=[...new Set(all.filter(e=>e.type==='purchase'||e.type==='stock').map(e=>e.item))];
@@ -275,6 +330,7 @@ function render(){
  }
  $('#view').innerHTML=h+'<div id="list"></div>';
  fixUnits();
+ autofill();
  list();
 }
 document.addEventListener('click',async ev=>{
@@ -315,7 +371,7 @@ async function api(body){
  try{r=await (await fetch(API,{method:'POST',body:JSON.stringify({...body,token})})).json()}
  catch(e){throw new Error('Cannot reach the server. Check your internet and the web app URL.')}
  if(!r.ok){if(r.error==='login')logout();throw new Error(r.error==='login'?'Please log in again.':r.error)}
- if(r.entries){all=r.entries;list()}
+ if(r.entries){all=r.entries;loadItems();list()}
  return r;
 }
 function logout(){token='';all=[];try{sessionStorage.removeItem('kb')}catch(e){}$('#app').hidden=true;$('#login').hidden=false}
